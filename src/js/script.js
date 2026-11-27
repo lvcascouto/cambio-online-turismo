@@ -826,6 +826,9 @@ document.addEventListener("DOMContentLoaded", () => {
       if (resultCard && !resultCard.classList.contains("hidden")) {
         console.log("🔄 Recalculando valores na tela com novas taxas...");
         updateDisplayConversion();
+        // Formulário aberto: a cotação nova precisa recalcular frete e total
+        if (budgetModal && !budgetModal.classList.contains("hidden"))
+          updateModalFinance();
       }
 
       startUpdateTimer();
@@ -2929,6 +2932,9 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
   if (budgetForm) {
     budgetForm.onsubmit = async (e) => {
       e.preventDefault();
+      // Garante frete e total calculados sobre a cotação atual (ela pode ter
+      // sido atualizada enquanto o cliente preenchia o formulário)
+      updateModalFinance();
       const name = clientName.value;
       const phone = clientPhone.value;
       const email = getEl("clientEmail").value;
