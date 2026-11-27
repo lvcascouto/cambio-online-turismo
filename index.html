@@ -173,7 +173,7 @@
             </div>
             <div id="phLabel" class="text-xs text-gray-400 uppercase tracking-wide">Valor Total (VET)</div>
             <div class="flex items-baseline gap-2">
-              <div class="text-4xl font-extrabold text-gray-300 tracking-tight">R$ —</div>
+              <div class="text-[clamp(1.4rem,7.5vw,2.25rem)] font-extrabold text-gray-300 tracking-tight">R$ —</div>
               <div class="text-sm text-gray-300">BRL</div>
             </div>
             <div id="phTime" class="text-xs text-gray-300 mt-1">&nbsp;</div>
@@ -195,8 +195,8 @@
             <div class="absolute top-0 right-0 w-16 h-16 bg-gold/10 rounded-bl-full -mr-4 -mt-4"></div>
             <div class="flex flex-col gap-1 relative z-10">
               <div id="resultLabel" class="text-xs text-gray-500 uppercase tracking-wide">Valor Total (VET)</div>
-              <div class="flex items-baseline gap-2">
-                <div class="text-4xl font-extrabold text-gray-800 tracking-tight" id="resultValue">—</div>
+              <div class="flex flex-wrap items-baseline gap-x-2">
+                <div class="text-[clamp(1.4rem,7.5vw,2.25rem)] font-extrabold text-gray-800 tracking-tight [overflow-wrap:anywhere] min-w-0" id="resultValue">—</div>
                 <div class="text-sm text-gray-500">BRL</div>
               </div>
               <div class="text-xs text-gray-400 mt-1 flex flex-col sm:flex-row sm:items-center gap-x-1.5 gap-y-0.5"><span id="quoteTime">—</span><span class="hidden sm:inline" aria-hidden="true">·</span><span id="nextUpdate">—</span></div>
@@ -243,7 +243,9 @@
                 <li><strong>Cartão Pré-pago — Carga:</strong> compra de cartão novo com carga.</li>
                 <li><strong>Cartão Pré-pago — Recarga:</strong> recarga do seu cartão M&A, finalizada direto com um especialista no WhatsApp.</li>
                 <li><strong>Cartão Pré-pago — Descarga:</strong> venda do saldo integral do seu cartão M&A, finalizada direto com um especialista no WhatsApp.</li>
-              </ul> </div>
+              </ul>
+              <p class="mt-3">As solicitações pela plataforma são para <strong>pessoa física, maior de 18 anos</strong>. Para empresas (pessoa jurídica), fale conosco pelo WhatsApp.</p>
+              <p class="mt-2">Operações acima de <strong>R$ 140.000,00</strong> (compra ou venda) são feitas direto com o especialista pelo WhatsApp: é preciso enviar a declaração ou o recibo do Imposto de Renda e assinar a ficha cadastral, que o especialista envia para você.</p> </div>
           </div>
           <div class="border border-gray-200 rounded-lg bg-white overflow-hidden"><button class="font-['Raleway'] w-full flex justify-between items-center px-4 py-4 md:py-6 text-left font-semibold text-gray-800 hover:bg-gray-50 transition-colors focus:outline-none" onclick="toggleFaq(this)" aria-expanded="false"><span>Como funciona a compra (papel espécie ou carga de cartão)?</span><i class="ph-bold ph-caret-down text-gold transition-transform duration-300"></i></button>
             <div class="hidden px-4 pb-4 text-sm text-gray-600 leading-relaxed border-t border-gray-100 pt-2"> <ol class="list-decimal list-inside mt-2 space-y-2">
@@ -279,6 +281,7 @@
                 <li><strong>Compra de papel espécie (São Paulo capital e ABC):</strong> delivery grátis a partir de USD 500 (ou equivalente em outra moeda). Para valores menores, taxa de R$ 30.</li>
                 <li><strong>Carga de cartão novo:</strong> delivery disponível para cargas a partir do dobro do valor mínimo da moeda (ex.: mínimo USD 50, delivery a partir de USD 100), com as mesmas regras de frete do papel espécie. Abaixo disso, retirada na loja.</li>
                 <li><strong>Santos, São Vicente, Praia Grande e Cubatão:</strong> delivery somente para operações a partir de USD 1.000 (ou equivalente), com taxa de R$ 40 (sem isenção). Na Baixada Santista, atendemos somente essas quatro cidades. Entrega com dia agendado com a nossa equipe (não é entrega no dia seguinte), das 9h às 17h.</li>
+                <li><strong>Outras cidades:</strong> o delivery depende da análise do endereço pelo especialista, com frete combinado no atendimento. Também é possível retirar numa loja parceira perto do seu CEP (consulte pelo WhatsApp).</li>
                 <li><strong>Venda de papel espécie:</strong> não há coleta. Você leva as cédulas até a loja mais próxima do seu CEP.</li>
                 <li><strong>Retirada em loja:</strong> combine com um especialista pelo WhatsApp e confira a disponibilidade da moeda no momento.</li>
               </ul> Consulte a cobertura do delivery para o seu CEP diretamente com um especialista. </div>
@@ -350,6 +353,7 @@
             </div>
             <div id="operationalInfo" class="mb-6"></div>
             <form id="budgetForm" class="space-y-6">
+              <p class="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg p-3 leading-relaxed flex items-start gap-2"><i class="ph-bold ph-info text-[#d6c07a] mt-0.5"></i><span>Cadastro para <strong>pessoa física, maior de 18 anos</strong>. Empresa (pessoa jurídica)? Fale conosco pelo WhatsApp <a href="https://wa.me/5511953505626" target="_blank" rel="noopener" class="font-bold text-[#128C7E]">(11) 95350-5626</a> ou <a href="https://wa.me/5511938059556" target="_blank" rel="noopener" class="font-bold text-[#128C7E]">(11) 93805-9556</a>.</span></p>
               <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
                 <h4 class="text-sm font-bold text-gray-800 mb-4 flex items-center gap-2 border-b pb-2"><i class="ph-bold ph-user"></i> Dados Pessoais </h4>
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -381,9 +385,10 @@
                 <div id="deliveryFields" class="hidden mt-4 border-t pt-4">
                   <div class="grid grid-cols-1 gap-4">
                     <div><span class="block text-xs font-bold text-gray-600 mb-2">Onde será a entrega?</span>
-                      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <label class="flex items-start gap-2 p-3 border border-gray-200 rounded-lg cursor-pointer text-sm text-gray-700 has-[:checked]:border-[#d6c07a] has-[:checked]:bg-[#fffdf5]"><input type="radio" name="deliveryRegion" value="sp" class="accent-[#d6c07a] mt-0.5" checked><span><strong class="block">São Paulo (capital) e ABC</strong><span class="text-[11px] text-gray-500">Grátis a partir de USD 500 · abaixo, R$ 30</span></span></label>
                         <label class="flex items-start gap-2 p-3 border border-gray-200 rounded-lg cursor-pointer text-sm text-gray-700 has-[:checked]:border-[#d6c07a] has-[:checked]:bg-[#fffdf5]"><input type="radio" name="deliveryRegion" value="baixada" class="accent-[#d6c07a] mt-0.5"><span><strong class="block">Baixada Santista</strong><span class="text-[11px] text-gray-500">Santos, São Vicente, Praia Grande e Cubatão · a partir de USD 1.000 · R$ 40</span></span></label>
+                        <label class="flex items-start gap-2 p-3 border border-gray-200 rounded-lg cursor-pointer text-sm text-gray-700 has-[:checked]:border-[#d6c07a] has-[:checked]:bg-[#fffdf5]"><input type="radio" name="deliveryRegion" value="outra" class="accent-[#d6c07a] mt-0.5"><span><strong class="block">Outra cidade</strong><span class="text-[11px] text-gray-500">Sujeito a análise do endereço · frete a combinar</span></span></label>
                       </div>
                       <p id="baixadaNotice" class="hidden text-xs border rounded-lg p-3 mt-2 leading-relaxed"></p>
                     </div>

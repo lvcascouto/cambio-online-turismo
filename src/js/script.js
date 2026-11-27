@@ -8,6 +8,11 @@ document.addEventListener("DOMContentLoaded", () => {
   // Horário de atendimento (segunda a sexta, exceto feriados)
   const MARKET_OPEN_HOUR = 10;
   const MARKET_CLOSE_HOUR = 18;
+  // Acima deste total (em reais) a operação de pessoa física exige declaração/recibo
+  // de IR e ficha cadastral assinada: vai direto ao especialista no WhatsApp
+  const HIGH_VALUE_LIMIT_BRL = 140000;
+  // Operações apenas para maiores de 18 anos
+  const MIN_AGE = 18;
   const SERVICE_ID = "service_bka9lcb";
   const TEMPLATE_ADMIN = "template_9fzmu0n";
   const TEMPLATE_CLIENTE = "template_u5saecn";
@@ -318,7 +323,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const inRanges = (ranges) => ranges.some(([a, b]) => n >= a && n <= b);
     if (inRanges(BAIXADA_CEP_RANGES)) return "baixada";
     if (inRanges(SP_CAPITAL_CEP_RANGES)) return "sp";
-    return null;
+    return "outra"; // fora de SP/ABC e das 4 cidades da Baixada
+
   }
   deliveryRegionRadios.forEach((r) =>
     r.addEventListener("change", () => updateModalFinance()),
@@ -846,8 +852,17 @@ document.addEventListener("DOMContentLoaded", () => {
         updateRatesBadge(false);
         dataStatus.classList.remove("hidden");
       }
+      ratesVendaLow = {};
       if (resultCard) resultCard.classList.add("hidden");
       if (comparisonGrid) comparisonGrid.innerHTML = "";
+      // Não deixa na tela as taxas antigas enquanto a planilha está fora
+      if (currentMode) {
+        available = getRatesForMode(currentMode);
+        currentQuote = null;
+        refreshFlowUI();
+      }
+      // Tenta de novo em 1 minuto (também quando falha ao abrir a página)
+      lastFetchTime = new Date(Date.now() - (UPDATE_INTERVAL_SECONDS - 60) * 1000);
       startUpdateTimer();
     }
   }
@@ -1042,6 +1057,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const dateStr = `${day}/${month}`;
     const fixedHolidays = [
       "1/1",
+      "25/1", // aniversário de São Paulo
       "21/4",
       "1/5",
       "9/7",
@@ -1765,6 +1781,35 @@ Gostaria de confirmar a taxa exata e a disponibilidade para fechar a operação.
     });
   }
 
+  // --- OPERAÇÃO ACIMA DE R$ 140.000,00: direto com o especialista ---
+  function displayHighValue(res) {
+    const limit = formatBRL(HIGH_VALUE_LIMIT_BRL);
+    insertResultNotice(
+      `Operação acima de ${limit}`,
+      `Para operações acima de <strong>${limit}</strong>, é preciso enviar a <strong>declaração ou o recibo do Imposto de Renda</strong> e assinar a <strong>ficha cadastral</strong>, que o nosso especialista envia para você. Por isso, esta operação é feita direto pelo WhatsApp.`,
+      "yellow",
+    );
+    setActionButton({
+      label: "Falar com especialista",
+      style: "whatsapp",
+      onClick: () => {
+        const totalLabel = res.isSell ? "VALOR ESTIMADO A RECEBER" : "TOTAL ESTIMADO";
+        const msg = `Olá, M&A Consultoria Câmbio! 😊
+
+Fiz uma simulação no site de uma operação acima de ${limit}:
+
+• *Operação:* ${getOperationLabel(res)}
+• *Moeda:* ${formatAmount(res.amount)} ${res.currencyCode}
+• *VET:* R$ ${formatRate(res.VET)}
+
+👉 *${totalLabel}: ${formatBRL(res.totalBRL)}*
+
+Sei que preciso enviar a declaração ou o recibo do Imposto de Renda e assinar a ficha cadastral. Pode me ajudar a seguir?`;
+        sendToWhatsAppAndReset(msg);
+      },
+    });
+  }
+
   function renderQuoteTime(time) {
     if (!quoteTime) return;
     // Mesma hora real da planilha usada no selo do topo
@@ -1992,6 +2037,8 @@ ${valueLines}
     const from = fromSel.value;
     const amount = parseFloat(amountInput.value);
 
+    if (currentMode && from && amountInput.value !== "" && !(amount > 0))
+      showError("Informe uma quantidade maior que zero.");
     if (!currentMode || !from || !amount || amount <= 0) {
       resultCard.classList.add("hidden");
       currentQuote = null;
@@ -2180,7 +2227,9 @@ Quero vender *${formatAmount(amount)} ${currencyCode}* em espécie. Pode me pass
     // 5. Botão de ação conforme a operação
     const isExotic = PAPER_RULES[from] && PAPER_RULES[from].isExotic;
 
-    if (currentMode === "papel" && isExotic) {
+    if (res.totalBRL > HIGH_VALUE_LIMIT_BRL && currentMode !== "descarga") {
+      displayHighValue(res);
+    } else if (currentMode === "papel" && isExotic) {
       displayExoticWarning(from, amount, res);
     } else if (currentMode === "venda") {
       setActionButton({
@@ -2259,7 +2308,7 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
       div.innerHTML = `
         <div class="flex justify-between items-start mb-4"><div class="font-bold text-gray-800 flex items-center gap-2">${icon} ${title}</div>${selectedTag}</div>
         <div class="text-[11px] uppercase tracking-wide text-gray-400 font-semibold">${bigLabel}</div>
-        <div class="text-3xl font-extrabold text-gray-800 mb-6 tracking-tight">${res.totalText}</div>
+        <div class="text-[clamp(1.3rem,6.5vw,1.875rem)] font-extrabold text-gray-800 mb-6 tracking-tight [overflow-wrap:anywhere]">${res.totalText}</div>
         <div class="space-y-2 text-xs text-gray-500 border-t border-gray-100 pt-4">
           ${rows.map(([k, v]) => `<div class="flex justify-between items-center"><span>${k}</span><span class="font-mono text-gray-700">${v}</span></div>`).join("")}
         </div>`;
@@ -2612,9 +2661,16 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
   }
 
   // Aviso da Baixada Santista dentro do bloco de delivery
-  function updateBaixadaNotice(isDelivery, isBaixada, blocked) {
+  function updateBaixadaNotice(isDelivery, isBaixada, blocked, isOtherCity) {
     const el = getEl("baixadaNotice");
     if (!el) return;
+    if (isDelivery && isOtherCity) {
+      el.classList.remove("hidden", "bg-red-50", "border-red-200", "text-red-700");
+      el.classList.add("bg-yellow-50", "border-yellow-200", "text-yellow-800");
+      el.innerHTML = `<i class="ph-bold ph-info"></i> Fora de São Paulo (capital), ABC e da Baixada Santista, a entrega depende da <strong>análise do endereço</strong> pelo nosso especialista, e o frete é combinado no atendimento (não está somado ao total). Se preferir, desmarque a entrega para <strong>retirar numa loja parceira perto do seu CEP</strong>.`;
+      return;
+    }
+    el.classList.remove("bg-yellow-50", "border-yellow-200", "text-yellow-800");
     if (!isDelivery || !isBaixada) {
       el.classList.add("hidden");
       return;
@@ -2643,11 +2699,12 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
       deliveryCheck.checked;
     let deliveryFee = 0;
     const isBaixada = isDelivery && getDeliveryRegion() === "baixada";
+    const isOtherCity = isDelivery && getDeliveryRegion() === "outra";
     const baixadaBlocked = isDelivery && isBaixadaBlocked(currentQuote);
 
     // 2. Aplica a regra: São Paulo → grátis a partir de USD 500, senão R$ 30;
     //    Baixada Santista → sempre R$ 40 (e só a partir de USD 1.000)
-    if (isDelivery && !baixadaBlocked) {
+    if (isDelivery && !baixadaBlocked && !isOtherCity) {
       deliveryFee = isBaixada
         ? BAIXADA_DELIVERY_FEE_BRL
         : isDeliveryFree(currentQuote)
@@ -2657,9 +2714,11 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
     currentQuote.deliveryRegion = isDelivery
       ? isBaixada
         ? "baixada"
-        : "sp"
+        : isOtherCity
+          ? "outra"
+          : "sp"
       : null;
-    updateBaixadaNotice(isDelivery, isBaixada, baixadaBlocked);
+    updateBaixadaNotice(isDelivery, isBaixada, baixadaBlocked, isOtherCity);
 
     // 3. Salva os dados atualizados no objeto para usarmos no WhatsApp
     currentQuote.deliveryFee = deliveryFee;
@@ -2676,7 +2735,13 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
 
     // 5. Constrói a linha visual do Frete (só aparece se a caixinha estiver marcada)
     let deliveryHtml = "";
-    if (isDelivery && !baixadaBlocked) {
+    if (isOtherCity) {
+      deliveryHtml = `
+        <div class="flex justify-between text-gray-500">
+          <span>Frete Delivery:</span>
+          <span class="font-mono">A combinar</span>
+        </div>`;
+    } else if (isDelivery && !baixadaBlocked) {
       const isFree = deliveryFee === 0;
       deliveryHtml = `
         <div class="flex justify-between text-gray-500">
@@ -2785,13 +2850,16 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
       "Valores/taxas sujeitos a alteração até o fechamento efetivo da operação com um de nossos operadores.",
       "Câmbio Delivery em São Paulo (capital) e ABC: grátis para operações a partir de USD 500,00 (ou equivalente em outra moeda). Para valores menores, taxa de R$ 30,00 (consulte a cobertura do seu CEP e a disponibilidade diretamente com um especialista). Sem delivery, a retirada é feita na loja mais próxima do seu CEP.",
       "Câmbio Delivery em Santos, São Vicente, Praia Grande e Cubatão: somente para operações a partir de USD 1.000,00 (ou equivalente), com taxa de R$ 40,00 (sem isenção). Entrega com dia agendado com a nossa equipe (não é entrega no dia seguinte), das 9h às 17h. Na Baixada Santista, atendemos somente essas quatro cidades.",
+      "Outras cidades: o delivery depende da análise do endereço pelo especialista, com frete combinado no atendimento. Também é possível retirar numa loja parceira perto do seu CEP (consulte pelo WhatsApp).",
+      "Operações acima de R$ 140.000,00 são feitas direto com o especialista pelo WhatsApp (declaração ou recibo do Imposto de Renda e ficha cadastral assinada).",
     ],
     cartao: [
       "O Valor Efetivo Total (VET) é um índice médio exibido com 4 casas por norma do Bacen e representa o custo final, incluindo câmbio, impostos (IOF) e tarifas. O cálculo real da operação é a soma do Valor Líquido + Impostos.",
       "Pela plataforma é solicitada apenas a carga de cartão novo, respeitando o valor mínimo de cada moeda. Recarga e descarga de cartão M&A são feitas pelos menus Recarga e Descarga, direto com um especialista no WhatsApp.",
       "A operação está sujeita a validação de dados/documento de identificação (é obrigatório o envio de documento válido como RG, RNE ou CNH).",
       "Valores/taxas sujeitos a alteração até o fechamento efetivo da operação com um de nossos operadores.",
-      "Câmbio Delivery: disponível para cargas a partir do dobro do valor mínimo da moeda. Em São Paulo (capital) e ABC, grátis a partir de USD 500,00 (ou equivalente em outra moeda); abaixo disso, taxa de R$ 30,00. Em Santos, São Vicente, Praia Grande e Cubatão, somente a partir de USD 1.000,00 (ou equivalente), com taxa de R$ 40,00 e entrega com dia agendado com a nossa equipe, das 9h às 17h. Para cargas menores, a retirada é feita na loja mais próxima do seu CEP.",
+      "Câmbio Delivery: disponível para cargas a partir do dobro do valor mínimo da moeda. Em São Paulo (capital) e ABC, grátis a partir de USD 500,00 (ou equivalente em outra moeda); abaixo disso, taxa de R$ 30,00. Em Santos, São Vicente, Praia Grande e Cubatão, somente a partir de USD 1.000,00 (ou equivalente), com taxa de R$ 40,00 e entrega com dia agendado com a nossa equipe, das 9h às 17h. Para cargas menores, a retirada é feita na loja mais próxima do seu CEP. Em outras cidades, o delivery depende da análise do endereço, com frete combinado no atendimento.",
+      "Operações acima de R$ 140.000,00 são feitas direto com o especialista pelo WhatsApp (declaração ou recibo do Imposto de Renda e ficha cadastral assinada).",
     ],
     venda: [
       "O valor a receber é a quantidade de moeda multiplicada pela taxa de venda, que já considera o IOF.",
@@ -2799,6 +2867,7 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
       "Você leva as cédulas até a loja parceira da M&A mais próxima do seu CEP (não realizamos coleta). O pagamento é feito após a conferência das cédulas: via PIX ou TED para conta de mesma titularidade do CPF informado, ou em espécie na loja.",
       "É obrigatório o envio de documento de identificação válido (RG, RNE ou CNH).",
       "Valores/taxas sujeitos a alteração até o fechamento efetivo da operação com um de nossos operadores.",
+      "Operações acima de R$ 140.000,00 são feitas direto com o especialista pelo WhatsApp (declaração ou recibo do Imposto de Renda e ficha cadastral assinada).",
     ],
   };
 
@@ -2916,6 +2985,88 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
     if (e.target == budgetModal) closeModal();
   });
 
+  // --- VALIDAÇÃO DO CADASTRO (mensagem aparece no próprio campo, dentro do formulário) ---
+  function fieldError(el, msg) {
+    if (!el) return true;
+    el.setCustomValidity(msg);
+    el.reportValidity();
+    const clear = () => {
+      el.setCustomValidity("");
+      el.removeEventListener("input", clear);
+      el.removeEventListener("change", clear);
+    };
+    el.addEventListener("input", clear);
+    el.addEventListener("change", clear);
+    return true;
+  }
+
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  const onlyDigits = (v) => String(v || "").replace(/\D/g, "");
+
+  // Retorna true se encontrou erro (e já mostrou a mensagem no campo)
+  function validateClientForm(q) {
+    const nameEl = getEl("clientName");
+    if (nameEl.value.trim().split(/\s+/).length < 2)
+      return fieldError(nameEl, "Informe seu nome completo, igual ao documento.");
+    const cpfEl = getEl("clientCPF");
+    if (!isValidCPF(cpfEl.value))
+      return fieldError(cpfEl, "CPF inválido. Confira os números.");
+    const birthEl = getEl("clientBirth");
+    const birth = birthEl.value ? new Date(`${birthEl.value}T12:00:00`) : null;
+    const now = new Date();
+    if (
+      !birth ||
+      isNaN(birth) ||
+      birth > now ||
+      now.getFullYear() - birth.getFullYear() > 110
+    )
+      return fieldError(birthEl, "Data de nascimento inválida.");
+    const adult = new Date(birth);
+    adult.setFullYear(adult.getFullYear() + MIN_AGE);
+    if (adult > now)
+      return fieldError(birthEl, "As operações são apenas para maiores de 18 anos.");
+    const phoneEl = getEl("clientPhone");
+    const phoneLen = onlyDigits(phoneEl.value).length;
+    if (phoneLen < 10 || phoneLen > 11)
+      return fieldError(phoneEl, "Informe o celular com DDD, ex.: (11) 99999-9999.");
+    const emailEl = getEl("clientEmail");
+    if (!EMAIL_RE.test(emailEl.value.trim()))
+      return fieldError(emailEl, "E-mail inválido. Ex.: seu@email.com");
+    const cepEl = getEl("clientCEP");
+    if (onlyDigits(cepEl.value).length !== 8)
+      return fieldError(cepEl, "CEP inválido. Informe os 8 números.");
+
+    if (!q.isSell && isDeliveryAllowed(q) && deliveryCheck && deliveryCheck.checked) {
+      const dCep = getEl("deliveryCEP");
+      if (onlyDigits(dCep.value).length !== 8)
+        return fieldError(dCep, "CEP de entrega inválido. Informe os 8 números.");
+      if (isBaixadaBlocked(q)) {
+        getEl("baixadaNotice")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return fieldError(
+          document.querySelector('input[name="deliveryRegion"][value="baixada"]'),
+          `Para ${BAIXADA_CITIES}, o delivery é a partir de ${baixadaMinLabel(q)}. Aumente o valor ou desmarque a entrega.`,
+        );
+      }
+    }
+
+    if (q.isSell && getReceiveMethod() === "pix") {
+      const type = getEl("pixKeyType").value;
+      const keyEl = getEl("pixKey");
+      const key = keyEl.value.trim();
+      const ok =
+        type === "CPF"
+          ? isValidCPF(key)
+          : type === "Celular"
+            ? [10, 11, 12, 13].includes(onlyDigits(key).length)
+            : type === "E-mail"
+              ? EMAIL_RE.test(key)
+              : key.replace(/\s/g, "").length >= 32;
+      if (!ok)
+        return fieldError(keyEl, `A chave PIX não parece ser do tipo "${type}". Confira a chave ou o tipo.`);
+    }
+    return false;
+  }
+
   function getDeliveryText() {
     const q = currentQuote;
     if (q.isSell) return "Não se aplica (cliente leva as cédulas à loja)";
@@ -2924,6 +3075,8 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
     if (!isDeliveryChecked) return "Não (Retirada na Loja)";
     if (q.deliveryRegion === "baixada")
       return `Sim, Baixada Santista (Frete ${formatBRL(q.deliveryFee)}, entrega agendada 9h–17h)`;
+    if (q.deliveryRegion === "outra")
+      return "Sim, outra cidade (sujeito a análise do endereço; frete a combinar)";
     return q.deliveryFee === 0
       ? "Sim (Frete Grátis)"
       : `Sim (Frete ${formatBRL(q.deliveryFee)})`;
@@ -2942,11 +3095,13 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
       if (!name || !phone || !email || !currentQuote)
         return showError("Por favor, preencha todos os campos.");
 
-      if (!currentQuote.isSell && isDeliveryAllowed(currentQuote) && isBaixadaBlocked(currentQuote)) {
-        getEl("baixadaNotice")?.scrollIntoView({ behavior: "smooth", block: "center" });
-        return showError(
-          `Para ${BAIXADA_CITIES}, o delivery é a partir de ${baixadaMinLabel(currentQuote)}. Aumente o valor ou desmarque a entrega.`,
-        );
+      if (validateClientForm(currentQuote)) return;
+
+      // Formulário aberto antes das 18h e enviado depois: não dá mais para fechar
+      // com esta cotação (só com uma nova, atualizada, no próximo dia útil)
+      if (!isMarketOpen()) {
+        showClosedNotice();
+        return;
       }
 
       const btn = budgetForm.querySelector('button[type="submit"]');
@@ -3144,7 +3299,7 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
       const isDeliveryChecked =
         isDeliveryAllowed(q) && deliveryCheck && deliveryCheck.checked;
       const deliveryLine = isDeliveryChecked
-        ? `• *Entrega:* Delivery no CEP *${getEl("deliveryCEP").value}* (${q.deliveryRegion === "baixada" ? `Baixada Santista, frete ${formatBRL(q.deliveryFee)}, entrega agendada 9h–17h` : q.deliveryFee === 0 ? "frete grátis" : `frete ${formatBRL(q.deliveryFee)}`})`
+        ? `• *Entrega:* Delivery no CEP *${getEl("deliveryCEP").value}* (${q.deliveryRegion === "baixada" ? `Baixada Santista, frete ${formatBRL(q.deliveryFee)}, entrega agendada 9h–17h` : q.deliveryRegion === "outra" ? "outra cidade, sujeito a análise do endereço, frete a combinar" : q.deliveryFee === 0 ? "frete grátis" : `frete ${formatBRL(q.deliveryFee)}`})`
         : `• *Entrega:* Retirada na loja mais próxima do meu CEP *${clientCep}*`;
       lines = [
         `• *Operação:* ${getOperationLabel(q)} ${q.mode === "cartao" ? "💳" : "💵"}`,
@@ -3177,6 +3332,22 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
       trackRequest({ action: "whatsapp", id: requestId });
       openWhatsApp(pickOperator(), buildFinalMessage(name, true));
     };
+  }
+
+  function showClosedNotice() {
+    hideSubmitError();
+    const submitBtn = budgetForm.querySelector('button[type="submit"]');
+    const box = document.createElement("div");
+    box.id = "submitError";
+    box.setAttribute("role", "alert");
+    box.className =
+      "mt-6 p-4 rounded-xl border border-yellow-200 bg-yellow-50 text-sm text-yellow-800 fade-in";
+    box.innerHTML = `
+      <p class="font-bold flex items-center gap-2 mb-1"><i class="ph-bold ph-clock-afternoon text-lg"></i> Atendimento encerrado</p>
+      <p class="text-xs leading-relaxed">Nosso atendimento funciona de segunda a sexta, das 10h às 18h. Como as cotações mudam com o fechamento do mercado, esta simulação não pode mais ser enviada. Reabrimos <strong>${nextOpeningLabel()}</strong>: faça uma nova simulação ou fale com um especialista para receber uma cotação atualizada.</p>`;
+    submitBtn.parentNode.insertBefore(box, submitBtn);
+    submitBtn.innerHTML = `<i class="ph-bold ph-clock-afternoon text-xl"></i> Atendimento encerrado`;
+    submitBtn.disabled = !0;
   }
 
   function hideSubmitError() {
