@@ -3223,11 +3223,15 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
         // Só chega aqui se os DOIS e-mails foram aceitos pelo EmailJS
         hideSubmitError();
 
-        if (typeof gtag === "function") {
-          gtag("event", "conversion", {
-            send_to: "AW-738500529/ZX95CJWVhM4bELG_kuAC",
-          });
-        }
+        // Conversão do Google Ads: 1 vez por solicitação enviada com sucesso.
+        // Se o gtag não carregar (bloqueador de anúncios), segue normal.
+        try {
+          if (typeof gtag === "function") {
+            gtag("event", "conversion", {
+              send_to: "AW-738500529/5G4wCN-N6cAdELG_kuAC",
+            });
+          }
+        } catch (e) {}
 
         budgetForm.classList.add("hidden");
         successStep.classList.remove("hidden");
