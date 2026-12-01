@@ -1,6 +1,34 @@
 document.addEventListener("DOMContentLoaded", () => {
   console.log("🟢 Script iniciado. DOM carregado.");
 
+  // --- ORIGEM DO CLIENTE (Google Ads) ---
+  // Quem chega por anúncio traz gclid, gbraid ou wbraid no endereço. Guardamos
+  // "Google Ads" por 30 dias para marcar a solicitação, mesmo se voltar depois.
+  const ORIGIN_KEY = "ma_origem";
+  const ORIGIN_DAYS = 30;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (["gclid", "gbraid", "wbraid"].some((k) => params.get(k))) {
+      localStorage.setItem(
+        ORIGIN_KEY,
+        JSON.stringify({ origem: "Google Ads", data: Date.now() }),
+      );
+    }
+  } catch (e) {}
+
+  function getOrigin() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ORIGIN_KEY) || "null");
+      if (
+        saved &&
+        saved.origem &&
+        Date.now() - Number(saved.data) <= ORIGIN_DAYS * 24 * 60 * 60 * 1000
+      )
+        return saved.origem;
+    } catch (e) {}
+    return "";
+  }
+
   const SPREADSHEET_ID = "1BvDKkVQAzH3kZkuhxxqbLjwIvG3MEB-YCWrI3H0NcX4";
   const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?tqx=out:json`;
   const IOF_RATE = 0.035;
@@ -3207,7 +3235,11 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
         // 1º e-mail: M&A (o mais importante). Se já foi numa tentativa
         // anterior, não reenvia — evita solicitação duplicada.
         if (!emailStatus.admin) {
-          await sendEmailWithTimeout(templateAdmin, templateParams);
+          // Só o e-mail da M&A leva a origem; o do cliente fica como está
+          await sendEmailWithTimeout(templateAdmin, {
+            ...templateParams,
+            origem: getOrigin() === "Google Ads" ? "Google Ads" : "Direto / outros",
+          });
           emailStatus.admin = true;
         }
 
@@ -3315,7 +3347,9 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
       ];
     }
 
-    return `Olá, M&A Consultoria Câmbio! 😊\n\nMeu nome é *${name}* (CPF *${cpf}*).\n\n${intro}\n\n${lines.join("\n")}\n\n${docLine}`;
+    // Marca discreta para a equipe: cliente veio do anúncio do Google
+    const originMark = getOrigin() === "Google Ads" ? " (G)" : "";
+    return `Olá, M&A Consultoria Câmbio! 😊\n\nMeu nome é *${name}* (CPF *${cpf}*).\n\n${intro}\n\n${lines.join("\n")}\n\n${docLine}${originMark}`;
   }
 
   function showSubmitError(name) {
