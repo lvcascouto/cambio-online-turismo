@@ -426,6 +426,12 @@ document.addEventListener("DOMContentLoaded", () => {
   let listExpanded = false;
   // Depois da primeira simulação, mudar a quantidade recalcula sozinho
   let autoRecalc = false;
+  // Atalho "Ficou com dúvida?" (ver armDoubtLink)
+  const DOUBT_DELAY_MS = 30000;
+  let buyOpensForm = false;
+  let doubtTimer = null;
+  let doubtKey = "";
+  let doubtDismissed = false;
   // currentMode: "papel" (comprar papel), "venda" (vender papel), "cartao" ou
   // "descarga" (vender o saldo integral do cartão M&A)
   // cardOp (só no cartão): "carga" (cartão novo) ou "recarga" (cartão M&A)
@@ -578,8 +584,10 @@ document.addEventListener("DOMContentLoaded", () => {
     return "Papel Espécie — Compra";
   }
 
-  function pickOperator() {
-    const phoneDigits = (getEl("clientPhone")?.value || "").replace(/\D/g, "");
+  function pickOperator(phone) {
+    const phoneDigits = (
+      phone !== undefined ? phone : getEl("clientPhone")?.value || ""
+    ).replace(/\D/g, "");
     const idx =
       phoneDigits.length > 0
         ? parseInt(phoneDigits.charAt(phoneDigits.length - 1), 10) % 2
@@ -1414,6 +1422,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function restoreBuyBtn() {
+    buyOpensForm = false;
     const currentBuyBtn = getEl("buyBtn");
     if (currentBuyBtn && originalBuyBtnHTML) {
       currentBuyBtn.outerHTML = originalBuyBtnHTML;
@@ -1694,6 +1703,7 @@ document.addEventListener("DOMContentLoaded", () => {
   function setActionButton({ label, style, onClick }) {
     const oldBtn = getEl("buyBtn");
     if (!oldBtn) return;
+    buyOpensForm = onClick === openModal && isMarketOpen();
     const existingWarning = getEl("closedWarning");
     if (existingWarning) existingWarning.remove();
 
@@ -2584,7 +2594,164 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
     updateSteps();
     updateStickyBar();
     updateResultPlaceholder();
+    armDoubtLink();
+    // Selo do parcelamento: só na compra de papel-moeda com resultado na tela
+    const badge = getEl("installmentBadge");
+    if (badge)
+      badge.classList.toggle(
+        "hidden",
+        !(currentQuote && currentMode === "papel" && !resultCard.classList.contains("hidden")),
+      );
   }
+
+  // --- ATALHO "FICOU COM DÚVIDA?" (WhatsApp sem o formulário completo) ---
+  // Aparece discreto abaixo do botão principal só depois de 30 s na tela de
+  // resultado sem o cliente clicar em "Solicitar" nem preencher o formulário.
+
+  function doubtEligible() {
+    return (
+      !!currentQuote &&
+      buyOpensForm &&
+      isMarketOpen() &&
+      resultCard &&
+      !resultCard.classList.contains("hidden")
+    );
+  }
+
+  function hideDoubtLink() {
+    const el = getEl("doubtLink");
+    if (el) el.classList.add("hidden");
+  }
+
+  function armDoubtLink() {
+    const q = currentQuote;
+    const key = q
+      ? [q.mode, q.cardOp || "", q.currencyCode, q.amount].join("|")
+      : "";
+    if (key !== doubtKey) {
+      // Nova simulação: recomeça a contagem
+      doubtKey = key;
+      doubtDismissed = false;
+      clearTimeout(doubtTimer);
+      doubtTimer = null;
+      hideDoubtLink();
+    }
+    if (!doubtEligible() || doubtDismissed) {
+      clearTimeout(doubtTimer);
+      doubtTimer = null;
+      hideDoubtLink();
+      return;
+    }
+    const el = getEl("doubtLink");
+    if (doubtTimer || (el && !el.classList.contains("hidden"))) return;
+    doubtTimer = setTimeout(() => {
+      doubtTimer = null;
+      if (doubtEligible() && !doubtDismissed && budgetModal.classList.contains("hidden"))
+        getEl("doubtLink")?.classList.remove("hidden");
+    }, DOUBT_DELAY_MS);
+  }
+
+  function dismissDoubtLink() {
+    doubtDismissed = true;
+    clearTimeout(doubtTimer);
+    doubtTimer = null;
+    hideDoubtLink();
+  }
+
+  // Cliente começou a preencher o formulário: o atalho não aparece mais
+  if (budgetForm) budgetForm.addEventListener("input", dismissDoubtLink);
+
+  const phoneMaskSimple = (v) =>
+    v
+      .replace(/\D/g, "")
+      .slice(0, 11)
+      .replace(/^(\d{2})(\d)/, "($1) $2")
+      .replace(/(\d)(\d{4})$/, "$1-$2");
+
+  function nowLabelSP() {
+    const d = nowInSP();
+    const p2 = (n) => String(n).padStart(2, "0");
+    return `${p2(d.getDate())}/${p2(d.getMonth() + 1)} às ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  }
+
+  // Mesma linha de operação, VET e linha final de valor da mensagem completa
+  function buildDoubtMessage(q, phone) {
+    const lines = q.isSell
+      ? [
+          `• *Operação:* Papel Espécie — Venda 💵`,
+          `• *Moeda:* ${formatAmount(q.amount)} ${q.currencyCode}`,
+          `• *VET Final:* R$ ${formatRate(q.VET)}`,
+        ]
+      : [
+          `• *Operação:* ${getOperationLabel(q)} ${q.mode === "cartao" ? "💳" : "💵"}`,
+          `• *Moeda:* ${formatAmount(q.amount)} ${q.currencyCode}`,
+          `• *VET Final (com IOF):* R$ ${formatRate(q.VET)}`,
+        ];
+    lines.push(`• *Celular:* ${phone}`, `• *Simulado em:* ${nowLabelSP()}`);
+    const total = formatBRL(q.totalBRL);
+    const finalLine = q.isSell
+      ? `👉 *VALOR A RECEBER: ${total}*`
+      : `👉 *TOTAL A PAGAR: ${total}*`;
+    const originMark = getOrigin() === "Google Ads" ? " (G)" : "";
+    return `Olá, M&A Consultoria Câmbio! 😊\n\nFiz uma simulação no conversor e gostaria de tirar uma dúvida antes de fechar:\n\n${lines.join("\n")}\n\n${finalLine}${originMark}`;
+  }
+
+  function openDoubtModal() {
+    if (!currentQuote) return;
+    let modal = getEl("doubtModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "doubtModal";
+      modal.className =
+        "fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4";
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+      modal.setAttribute("aria-labelledby", "doubtTitle");
+      modal.innerHTML = `
+        <form id="doubtForm" class="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-6 relative" novalidate>
+          <button type="button" id="doubtClose" class="absolute top-3 right-3 text-gray-400 hover:text-gray-600 p-1" aria-label="Fechar"><i class="ph-bold ph-x text-xl"></i></button>
+          <h3 id="doubtTitle" class="text-lg font-bold text-gray-800 mb-4 pr-6">Fale com um especialista</h3>
+          <label for="doubtPhone" class="block text-xs font-bold text-gray-600 mb-1">Qual o seu celular com DDD?</label>
+          <input id="doubtPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="(11) 99999-9999" class="w-full h-12 px-3 border border-gray-300 rounded-lg text-base focus:outline-none focus:ring-2 focus:ring-[#d6c07a]">
+          <button type="submit" class="mt-4 w-full h-12 rounded-xl bg-[#25D366] hover:bg-[#128C7E] text-white font-bold flex items-center justify-center gap-2 transition-colors"><i class="ph-bold ph-whatsapp-logo text-xl"></i> Chamar no WhatsApp</button>
+        </form>`;
+      document.body.appendChild(modal);
+      const phoneEl = getEl("doubtPhone");
+      phoneEl.addEventListener("input", () => {
+        phoneEl.value = phoneMaskSimple(phoneEl.value);
+        phoneEl.setCustomValidity("");
+      });
+      const close = () => modal.classList.add("hidden");
+      getEl("doubtClose").onclick = close;
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) close();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !modal.classList.contains("hidden")) close();
+      });
+      getEl("doubtForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const phone = phoneEl.value.trim();
+        const len = phone.replace(/\D/g, "").length;
+        if (len < 10 || len > 11) {
+          phoneEl.setCustomValidity("Informe o celular com DDD, ex.: (11) 99999-9999.");
+          phoneEl.reportValidity();
+          return;
+        }
+        if (!currentQuote) return close();
+        try {
+          if (typeof gtag === "function") gtag("event", "whatsapp_duvida_conversor");
+        } catch (err) {}
+        openWhatsApp(pickOperator(phone), buildDoubtMessage(currentQuote, phone));
+        close();
+      });
+    }
+    modal.classList.remove("hidden");
+    setTimeout(() => getEl("doubtPhone")?.focus(), 50);
+  }
+
+  const doubtLinkBtn = getEl("doubtLinkBtn");
+  if (doubtLinkBtn) doubtLinkBtn.addEventListener("click", openDoubtModal);
 
   // Depois da primeira simulação, mudar a quantidade recalcula sozinho
   let recalcTimer;
@@ -2957,6 +3124,7 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
 
   function openModal() {
     if (!currentQuote) return showError("Faça uma cotação antes.");
+    dismissDoubtLink();
 
     // 1. Preenche a quantidade e a moeda lá no topo do modal
     modalCurrencyAmount.textContent = formatAmount(currentQuote.amount);
