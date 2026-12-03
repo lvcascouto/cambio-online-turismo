@@ -2740,7 +2740,11 @@ Já sou cliente e gostaria de fazer uma *recarga no meu cartão pré-pago M&A*:
         }
         if (!currentQuote) return close();
         try {
-          if (typeof gtag === "function") gtag("event", "whatsapp_duvida_conversor");
+          // Conversão do Google Ads: dúvida pelo WhatsApp (separada da solicitação)
+          if (typeof gtag === "function")
+            gtag("event", "conversion", {
+              send_to: "AW-738500529/4dLKCILNzcQdELG_kuAC",
+            });
         } catch (err) {}
         openWhatsApp(pickOperator(phone), buildDoubtMessage(currentQuote, phone));
         close();
